@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 13px/1.4 system-ui, sans-serif; width: 380px; margin: 0; padding: 10px; }
+      header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+      h1 { font-size: 14px; margin: 0; }
+      ul { list-style: none; margin: 0; padding: 0; }
+      li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+      .info { flex: 1; min-width: 0; }
+      .name, .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .meta { font-size: 11px; opacity: 0.65; }
+      .kind { font-size: 10px; font-weight: 600; text-transform: uppercase; padding: 2px 5px; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); }
+      button { font: inherit; cursor: pointer; }
+      #empty { opacity: 0.7; margin: 12px 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Videos on this page</h1>
+      <button id="clear">Clear</button>
+    </header>
+    <p id="empty" hidden>Nothing found yet. Start playing the video, then open this again.</p>
+    <ul id="list"></ul>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

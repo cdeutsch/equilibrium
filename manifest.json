@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Video Download",
+  "version": "0.1.0",
+  "description": "Finds video streams on the current page and downloads them, replaying the page's own request headers.",
+  "minimum_chrome_version": "116",
+  "permissions": ["webRequest", "declarativeNetRequest", "downloads", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Video Download", "default_popup": "popup.html" }
+}

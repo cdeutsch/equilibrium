@@ -1,0 +1,146 @@
+// Watches network traffic in every tab, remembers requests that look like
+// video (progressive files, HLS playlists, DASH manifests) and keeps the
+// request headers the page sent, so the downloader can replay them.
+
+const MAX_PER_TAB = 60;
+const MIN_FILE_BYTES = 512 * 1024;
+
+// Headers that are either set by the browser for us, or that would break a
+// replayed request if copied from the original one.
+const SKIP_REPLAY = new Set([
+  'host', 'cookie', 'content-length', 'connection', 'range', 'if-range',
+  'if-none-match', 'if-modified-since', 'accept-encoding', 'cache-control',
+  'pragma', 'upgrade-insecure-requests', 'priority', 'user-agent',
+]);
+
+const pending = new Map(); // requestId -> request headers
+const tabs = new Map(); // tabId -> entries[]
+
+const ready = chrome.storage.session.get(null).then((all) => {
+  for (const [key, value] of Object.entries(all)) {
+    if (key.startsWith('tab:')) tabs.set(Number(key.slice(4)), value);
+  }
+});
+
+function persist(tabId) {
+  const list = tabs.get(tabId);
+  const key = 'tab:' + tabId;
+  if (list?.length) chrome.storage.session.set({ [key]: list });
+  else chrome.storage.session.remove(key);
+  chrome.action
+    .setBadgeText({ tabId, text: list?.length ? String(list.length) : '' })
+    .catch(() => {});
+}
+
+function classify(url, type, contentType) {
+  let path;
+  try {
+    path = new URL(url).pathname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (path.endsWith('.m3u8') || contentType.includes('mpegurl')) return 'hls';
+  if (path.endsWith('.mpd') || contentType.includes('dash+xml')) return 'dash';
+  if (/\.(ts|m4s|m4f|cmfv|cmfa|aac|vtt|srt|key)$/.test(path)) return null;
+  if (contentType.startsWith('video/mp2t') || contentType.startsWith('audio/')) return null;
+  // Segments of adaptive streams are fetched by script (xmlhttprequest), a
+  // progressive file is fetched by the media element or opened directly.
+  const direct = type === 'media' || type === 'main_frame' || type === 'sub_frame';
+  const looksLikeVideo =
+    contentType.startsWith('video/') || /\.(mp4|webm|m4v|mov|mkv|flv|ogv)$/.test(path);
+  if (direct && (looksLikeVideo || type === 'media')) return 'file';
+  return null;
+}
+
+function header(headers, name) {
+  return headers?.find((h) => h.name.toLowerCase() === name)?.value ?? '';
+}
+
+function totalSize(responseHeaders) {
+  const range = header(responseHeaders, 'content-range').match(/\/(\d+)$/);
+  if (range) return Number(range[1]);
+  return Number(header(responseHeaders, 'content-length')) || 0;
+}
+
+const filter = { urls: ['<all_urls>'] };
+
+chrome.webRequest.onSendHeaders.addListener(
+  (details) => {
+    if (details.tabId < 0) return;
+    if (details.initiator?.startsWith('chrome-extension://')) return;
+    if (details.type === 'main_frame') {
+      ready.then(() => {
+        tabs.delete(details.tabId);
+        persist(details.tabId);
+      });
+    }
+    pending.set(details.requestId, details.requestHeaders ?? []);
+  },
+  filter,
+  ['requestHeaders', 'extraHeaders'],
+);
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    const requestHeaders = pending.get(details.requestId);
+    if (!requestHeaders) return;
+    if (details.statusCode !== 200 && details.statusCode !== 206) return;
+
+    const contentType = header(details.responseHeaders, 'content-type').toLowerCase();
+    const kind = classify(details.url, details.type, contentType);
+    if (!kind) return;
+
+    const size = totalSize(details.responseHeaders);
+    if (kind === 'file' && size && size < MIN_FILE_BYTES) return;
+
+    const entry = {
+      id: crypto.randomUUID(),
+      kind,
+      url: details.url,
+      contentType,
+      size: kind === 'file' ? size : 0,
+      time: Date.now(),
+      headers: requestHeaders.filter(
+        (h) => !h.name.startsWith(':') && !SKIP_REPLAY.has(h.name.toLowerCase()) && h.value != null,
+      ),
+    };
+
+    ready.then(() => {
+      const list = tabs.get(details.tabId) ?? [];
+      if (list.some((e) => e.url === entry.url)) return;
+      list.push(entry);
+      if (list.length > MAX_PER_TAB) list.shift();
+      tabs.set(details.tabId, list);
+      persist(details.tabId);
+    });
+  },
+  filter,
+  ['responseHeaders'],
+);
+
+const forget = (details) => pending.delete(details.requestId);
+chrome.webRequest.onCompleted.addListener(forget, filter);
+chrome.webRequest.onErrorOccurred.addListener(forget, filter);
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  ready.then(() => {
+    tabs.delete(tabId);
+    chrome.storage.session.remove('tab:' + tabId);
+  });
+  // A downloader tab installs a header rule whose id is its own tab id.
+  chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId] }).catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  ready.then(() => {
+    const list = tabs.get(msg.tabId) ?? [];
+    if (msg.type === 'list') sendResponse(list);
+    else if (msg.type === 'get') sendResponse(list.find((e) => e.id === msg.id) ?? null);
+    else if (msg.type === 'clear') {
+      tabs.delete(msg.tabId);
+      persist(msg.tabId);
+      sendResponse(true);
+    } else sendResponse(null);
+  });
+  return true;
+});
