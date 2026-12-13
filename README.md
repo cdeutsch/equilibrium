@@ -1,12 +1,23 @@
-# Video Download
+# Equilibrium
 
 A Chrome (Manifest V3) extension that finds the video streams a page loads and downloads them, replaying the same Referer, Origin, cookies and custom headers the page itself sent. That is what gets past hotlink protection that rejects a bare URL.
 
+![The download page mid-transfer](docs/screenshots/downloading.png)
+
 ## Install
 
-1. Open `chrome://extensions`.
-2. Turn on Developer mode.
-3. Click "Load unpacked" and pick this folder.
+Equilibrium is not on the Chrome Web Store, so it is loaded as an unpacked extension.
+
+1. Clone this repository:
+
+   ```bash
+   git clone https://github.com/cdeutsch/equilibrium.git
+   ```
+
+2. Open `chrome://extensions` and turn on Developer mode.
+3. Click "Load unpacked" and pick the cloned `equilibrium` folder.
+
+To update later, run `git pull` and click the reload icon on the extension's card.
 
 ## Use
 
@@ -14,11 +25,20 @@ A Chrome (Manifest V3) extension that finds the video streams a page loads and d
 2. Click the extension icon. The badge shows how many streams were found.
 3. Click Download. A tab opens showing progress; keep it open until it says Done.
 
+<img src="docs/screenshots/popup.png" alt="The popup listing the streams found on a page" width="400">
+
+When the transfer finishes the page says so, and if the site refuses a request it turns red and logs the failing URL.
+
+| Complete | Failed |
+| --- | --- |
+| ![A finished download](docs/screenshots/complete.png) | ![A failed download](docs/screenshots/failed.png) |
+
 ## How it works
 
 - `background.js` watches `webRequest` traffic per tab, keeps requests that look like video (progressive files, HLS playlists, DASH manifests) and stores the request headers that went with them.
 - `downloader.js` installs a `declarativeNetRequest` session rule scoped to its own tab that rewrites its outgoing requests to carry those headers, then fetches the file or the HLS segments with the browser's cookies.
 - `hls.js` parses playlists. The best quality variant is picked automatically.
+- `ui.js` draws the download page: the log, the progress meter and the falling-glyph background.
 
 ## Limits
 
@@ -30,3 +50,7 @@ A Chrome (Manifest V3) extension that finds the video streams a page loads and d
 - Sites that feed the player from script-fetched byte ranges of a single file (YouTube, for example) are not detected.
 
 Only download what you have the right to keep.
+
+## License
+
+[MIT](LICENSE)
