@@ -64,6 +64,8 @@ export function setState(state) {
     fillEl.style.width = '100%';
     pctEl.textContent = '100%';
     etaEl.textContent = '00:00';
+  } else if (state === 'failed') {
+    etaEl.textContent = '--:--';
   }
   rainColor = state === 'failed' ? '#ff3355' : '#00ff7f';
 }
