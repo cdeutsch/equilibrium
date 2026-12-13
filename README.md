@@ -1,3 +1,5 @@
+<img src="icons/icon-128.png" alt="" width="96" align="right">
+
 # Equilibrium
 
 A Chrome (Manifest V3) extension that finds the video streams a page loads and downloads them, replaying the same Referer, Origin, cookies and custom headers the page itself sent. That is what gets past hotlink protection that rejects a bare URL.
