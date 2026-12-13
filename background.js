@@ -13,9 +13,9 @@ const SKIP_REPLAY = new Set([
   'pragma', 'upgrade-insecure-requests', 'priority', 'user-agent',
 ]);
 
-// The found-count badge in the toolbar, in the download page's colors.
-chrome.action.setBadgeBackgroundColor({ color: '#00ff7f' });
-chrome.action.setBadgeTextColor({ color: '#020804' });
+// The found-count badge in the toolbar, in the icon's muted green.
+chrome.action.setBadgeBackgroundColor({ color: '#2f7d55' });
+chrome.action.setBadgeTextColor({ color: '#ffffff' });
 
 const pending = new Map(); // requestId -> request headers
 const tabs = new Map(); // tabId -> entries[]

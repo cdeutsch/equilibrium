@@ -1,30 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- The download panel in miniature: chamfered frame, header strip,
-       a segmented arrow like the progress bar, and the pink accent. -->
+  <!-- The download panel in miniature, in muted tones so it sits quietly in the toolbar. -->
   <defs>
-    <clipPath id="panel">
-      <polygon points="6,6 102,6 122,26 122,122 26,122 6,102" />
-    </clipPath>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="3" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-    </filter>
+    <clipPath id="panel"><polygon points="6,6 102,6 122,26 122,122 26,122 6,102" /></clipPath>
   </defs>
-  <polygon points="6,6 102,6 122,26 122,122 26,122 6,102" fill="#020804" />
-  <g clip-path="url(#panel)">
-    <rect x="0" y="0" width="128" height="22" fill="#00ff7f" />
-    <g stroke="#020804" stroke-width="1" opacity="0.35">
-      <line x1="0" y1="9" x2="128" y2="9" />
-      <line x1="0" y1="13" x2="128" y2="13" />
-      <line x1="0" y1="17" x2="128" y2="17" />
-    </g>
-  </g>
-  <polygon points="6,6 102,6 122,26 122,122 26,122 6,102" fill="none" stroke="#00ff7f" stroke-width="5" stroke-linejoin="miter" />
-  <g fill="#00ff7f" filter="url(#glow)">
+  <polygon points="6,6 102,6 122,26 122,122 26,122 6,102" fill="#0d1611" />
+  <rect x="0" y="0" width="128" height="20" fill="#2f7d55" clip-path="url(#panel)" />
+  <polygon points="6,6 102,6 122,26 122,122 26,122 6,102" fill="none" stroke="#2f7d55" stroke-width="5" />
+  <g fill="#47a877">
     <rect x="55" y="32" width="18" height="11" />
     <rect x="55" y="47" width="18" height="11" />
     <rect x="55" y="62" width="18" height="9" />
     <polygon points="34,72 94,72 64,102" />
   </g>
-  <rect x="38" y="106" width="52" height="7" fill="#ff2bd6" />
+  <rect x="38" y="106" width="52" height="7" fill="#8a3a78" />
 </svg>
