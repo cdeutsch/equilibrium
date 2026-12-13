@@ -1,31 +1,10 @@
 import { parsePlaylist, ivFor } from './hls.js';
+import { log, progress, setTitle, setState, fmtSize } from './ui.js';
 
 const params = new URLSearchParams(location.search);
-const logEl = document.querySelector('#log');
-const barEl = document.querySelector('#bar');
-const titleEl = document.querySelector('#title');
 
 const CONCURRENCY = 6;
 const FLUSH_BYTES = 32 * 1024 * 1024;
-
-function log(text) {
-  const line = document.createElement('div');
-  line.textContent = text;
-  logEl.append(line);
-  line.scrollIntoView();
-  return line;
-}
-
-function fmtSize(bytes) {
-  if (!bytes) return '?';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let i = 0;
-  while (bytes >= 1024 && i < units.length - 1) {
-    bytes /= 1024;
-    i++;
-  }
-  return bytes.toFixed(i ? 1 : 0) + ' ' + units[i];
-}
 
 function safeName(name) {
   return (
@@ -125,11 +104,6 @@ async function save(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
-function progress(done, total) {
-  barEl.max = total || 1;
-  barEl.value = done;
-}
-
 async function downloadFile(entry, name) {
   const res = await fetchRetry(entry.url);
   const total = Number(res.headers.get('content-length')) || entry.size;
@@ -141,7 +115,7 @@ async function downloadFile(entry, name) {
     const { done, value } = await reader.read();
     if (done) break;
     sink.write(value);
-    progress(sink.total, total);
+    progress(sink.total, total, sink.total);
     status.textContent = `Downloading: ${fmtSize(sink.total)} of ${fmtSize(total)}`;
   }
   const pathExt = new URL(entry.url).pathname.match(/\.(mp4|webm|m4v|mov|mkv|flv|ogv)$/i)?.[1];
@@ -198,7 +172,7 @@ async function downloadMediaPlaylist(url, name, label) {
     const batch = await Promise.all(items.slice(i, i + CONCURRENCY).map(fetchItem));
     for (const chunk of batch) sink.write(chunk);
     const done = Math.min(i + CONCURRENCY, items.length);
-    progress(done, items.length);
+    progress(done, items.length, sink.total);
     status.textContent = `${label}: segment ${done} of ${items.length} (${fmtSize(sink.total)})`;
   }
 
@@ -238,11 +212,12 @@ async function main() {
     id: params.get('id'),
   });
   if (!entry) {
-    log('That video is no longer in the list. Reload the page it was on and try again.');
+    log('That video is no longer in the list. Reload the page it was on and try again.', 'error');
+    setState('failed');
     return;
   }
   const name = safeName(params.get('title') || 'video');
-  titleEl.textContent = name;
+  setTitle(name);
   document.title = 'Downloading: ' + name;
 
   const removeRule = await installHeaderRule(entry);
@@ -251,11 +226,13 @@ async function main() {
     else if (entry.kind === 'hls') await downloadHls(entry, name);
     else throw new Error('DASH (.mpd) streams are detected but not downloadable yet.');
     document.title = 'Done: ' + name;
+    setState('done');
     log('Done. You can close this tab.');
   } catch (err) {
     console.error(err);
     document.title = 'Failed: ' + name;
-    log('Failed: ' + err.message).className = 'error';
+    setState('failed');
+    log('Failed: ' + err.message, 'error');
   } finally {
     await removeRule().catch(() => {});
   }
