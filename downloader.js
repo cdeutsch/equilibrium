@@ -199,7 +199,7 @@ async function downloadHls(entry, name) {
     console.error(err);
     log(`The audio track failed (${err.message}), saving the video without sound.`, 'error');
     await saveTrack(video, name);
-    return;
+    return { noAudio: true };
   }
 
   if (video.ext === 'mp4' && sound.ext === 'mp4') {
@@ -244,10 +244,12 @@ async function main() {
 
   const removeRule = await installHeaderRule(entry);
   try {
+    let result;
     if (entry.kind === 'file') await downloadFile(entry, name);
-    else if (entry.kind === 'hls') await downloadHls(entry, name);
+    else if (entry.kind === 'hls') result = await downloadHls(entry, name);
     else throw new Error('DASH (.mpd) streams are detected but not downloadable yet.');
-    document.title = 'Done: ' + name;
+    // Seen from another tab, the title is all there is to go on.
+    document.title = (result?.noAudio ? 'Done (no audio): ' : 'Done: ') + name;
     setState('done');
     log('Done. You can close this tab.');
   } catch (err) {
