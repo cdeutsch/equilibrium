@@ -40,8 +40,8 @@ function box(type, ...parts) {
 }
 
 // Reads the box header at buf[at], for a box that may take up to `room`
-// bytes. Size 1 means a
-// 64-bit size follows; size 0 means the box runs to the end.
+// bytes. Size 1 means a 64-bit size follows; size 0 means the box runs to
+// the end.
 function boxHeader(buf, at, room) {
   const v = view(buf);
   if (buf.length - at < 8) throw new Error('Truncated box header');
@@ -172,8 +172,10 @@ const read = async (blob, b) => new Uint8Array(await blob.slice(b.start, b.end).
 // Splits a downloaded track into its file-type box, its init segment and
 // its moof+mdat fragment pairs. styp, sidx, free and other top-level boxes
 // are dropped: their offsets would be wrong in the merged file anyway.
-async function scan(blob, onBytes) {
-  const top = await topLevel(blob, onBytes);
+// `onShare` hears how far along it is, 0 to 1: walking the box headers is
+// the first half and reading the moof boxes the second.
+async function scan(blob, onShare) {
+  const top = await topLevel(blob, (n) => onShare(n / blob.size / 2));
   let ftyp = null;
   let init = null;
   const fragments = [];
@@ -185,6 +187,7 @@ async function scan(blob, onBytes) {
       const mdat = top[i + 1];
       if (mdat?.type !== 'mdat') throw new Error('A moof box is not followed by its mdat');
       fragments.push({ moof: await read(blob, b), mdat: blob.slice(mdat.start, mdat.end) });
+      if (fragments.length % 200 === 0) onShare(0.5 + mdat.end / blob.size / 2);
       i++;
     } else if (b.type === 'mdat') {
       throw new Error('Media data outside a fragment (not a fragmented MP4)');
@@ -248,8 +251,10 @@ function relabel(fragment, tracks, ends) {
 // while.
 export async function mergeFmp4(videoBlob, audioBlob, onProgress = () => {}) {
   const total = videoBlob.size + audioBlob.size;
-  const videoFile = await scan(videoBlob, (n) => onProgress(n / total));
-  const audioFile = await scan(audioBlob, (n) => onProgress((videoBlob.size + n) / total));
+  const videoFile = await scan(videoBlob, (x) => onProgress((x * videoBlob.size) / total));
+  const audioFile = await scan(audioBlob, (x) =>
+    onProgress((videoBlob.size + x * audioBlob.size) / total),
+  );
   const video = readInit(videoFile.init);
   const audio = readInit(audioFile.init);
   const vv = view(video.buf);
