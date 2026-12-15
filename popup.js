@@ -31,9 +31,7 @@ function describeMaster(master) {
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
 async function render() {
-  const all = (await chrome.runtime.sendMessage({ type: 'list', tabId: tab.id })) ?? [];
-  // Playlists that a listed master points at are downloaded through it.
-  const entries = all.filter((e) => !e.parent);
+  const entries = (await chrome.runtime.sendMessage({ type: 'list', tabId: tab.id })) ?? [];
   listEl.replaceChildren();
   emptyEl.hidden = entries.length > 0;
 
@@ -45,7 +43,8 @@ async function render() {
     const info = el('div', 'info');
     const name = el('div', 'name', decodeURIComponent(url.pathname.split('/').pop() || url.hostname));
     name.title = entry.url;
-    info.append(name, el('div', 'meta', [url.hostname, describeMaster(entry.master), fmtSize(entry.size)].filter(Boolean).join(' · ')));
+    const meta = [url.hostname, describeMaster(entry.master), fmtSize(entry.size)];
+    info.append(name, el('div', 'meta', meta.filter(Boolean).join(' · ')));
     li.append(info);
 
     const button = el('button', '', 'Download');

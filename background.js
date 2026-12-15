@@ -43,9 +43,13 @@ function persist(tabId) {
   const key = 'tab:' + tabId;
   if (list?.length) chrome.storage.session.set({ [key]: list });
   else chrome.storage.session.remove(key);
-  const shown = list?.filter((e) => !e.parent).length;
+  const shown = list && visible(list).length;
   chrome.action.setBadgeText({ tabId, text: shown ? String(shown) : '' }).catch(() => {});
 }
+
+// The entries the popup lists: playlists a listed master points at are
+// downloaded through that master instead.
+const visible = (list) => list.filter((e) => !e.parent);
 
 // Query strings differ between the master's links and the player's actual
 // requests on some CDNs, so playlists are matched on origin and path.
@@ -229,7 +233,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   ready.then(() => {
     const list = tabs.get(msg.tabId) ?? [];
-    if (msg.type === 'list') sendResponse(list);
+    if (msg.type === 'list') sendResponse(visible(list));
     else if (msg.type === 'get') sendResponse(list.find((e) => e.id === msg.id) ?? null);
     else if (msg.type === 'clear') {
       tabs.delete(msg.tabId);
