@@ -246,8 +246,8 @@ function relabel(fragment, tracks, ends) {
   if (fragment.start === Infinity) throw new Error('A fragment holds no track data');
 }
 
-// `onProgress` is called with the share of the input read so far, 0 to 1,
-// since reading a long stream's box headers from a disk-backed Blob takes a
+// `onProgress` is called with an estimate of how far the scan has got, 0
+// to 1, since reading a long stream's boxes from a disk-backed Blob takes a
 // while.
 export async function mergeFmp4(videoBlob, audioBlob, onProgress = () => {}) {
   const total = videoBlob.size + audioBlob.size;
