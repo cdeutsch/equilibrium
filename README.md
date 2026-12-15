@@ -38,7 +38,8 @@ When the transfer finishes the page says so, and if the site refuses a request i
 ## How it works
 
 - `background.js` watches `webRequest` traffic per tab, keeps requests that look like video (progressive files, HLS playlists, DASH manifests) and stores the request headers that went with them. It reads each HLS playlist once, and when one is a master playlist it hides the quality, audio and subtitle playlists that master points at, so the popup lists one entry per video.
-- `downloader.js` installs a `declarativeNetRequest` session rule scoped to its own tab that rewrites its outgoing requests to carry those headers, then fetches the file or the HLS segments with the browser's cookies.
+- `replay.js` builds the `declarativeNetRequest` session rule that makes the extension's own requests carry those headers. The background uses it while reading a playlist, and the download page for every request it makes.
+- `downloader.js` installs that rule scoped to its own tab, then fetches the file or the HLS segments with the browser's cookies.
 - `hls.js` parses playlists. The best quality variant is picked automatically.
 - `mp4.js` merges a separate fragmented MP4 audio track into the video file without re-encoding: it combines the two init segments, renumbers the audio track and interleaves the fragments by time.
 - `ui.js` draws the download page: the log, the progress meter and the falling-glyph background.
