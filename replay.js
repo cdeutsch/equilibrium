@@ -3,7 +3,7 @@
 // look like the page's. `minimal` is the fallback when Chrome refuses one
 // of the full set: just Referer and Origin, which are what hotlink
 // protection usually checks.
-export function replayHeaders(entry) {
+function replayHeaders(entry) {
   const has = (name) => entry.headers.some((h) => h.name.toLowerCase() === name);
   const full = entry.headers.map((h) => ({ header: h.name, operation: 'set', value: h.value }));
   for (const name of ['origin', 'referer']) {
