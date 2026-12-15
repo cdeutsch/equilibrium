@@ -5,10 +5,10 @@
 //
 // Run with: node --test test/*.test.mjs
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mergeFmp4 } from '../mp4.js';
@@ -25,12 +25,13 @@ const hasFfmpeg = (() => {
 })();
 
 const dir = mkdtempSync(join(tmpdir(), 'equilibrium-mp4-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 // Encodes one HLS fMP4 track and returns its init segment and its media
 // segments, in playlist order.
 function hlsTrack(name, input, codec) {
   const out = join(dir, name);
-  execFileSync('mkdir', ['-p', out]);
+  mkdirSync(out, { recursive: true });
   execFileSync('ffmpeg', [
     '-v', 'error', '-f', 'lavfi', '-i', input, '-t', '8', ...codec,
     '-f', 'hls', '-hls_time', '2', '-hls_segment_type', 'fmp4', '-hls_playlist_type', 'vod',
