@@ -1,5 +1,7 @@
 import { parsePlaylist, ivFor } from './hls.js';
 import { log, progress, setTitle, setState, fmtSize } from './ui.js';
+import { mergeFmp4 } from './mp4.js';
+import { installReplayRule } from './replay.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -18,34 +20,13 @@ function safeName(name) {
 
 // Every request this tab makes is rewritten to carry the headers the page
 // originally sent (Referer, Origin, custom auth headers and so on). Cookies
-// come along through credentials: 'include'.
+// come along through credentials: 'include'. The rule id is this tab's id.
 async function installHeaderRule(entry) {
   const me = await chrome.tabs.getCurrent();
-  const has = (name) => entry.headers.some((h) => h.name.toLowerCase() === name);
-  const full = entry.headers.map((h) => ({ header: h.name, operation: 'set', value: h.value }));
-  for (const name of ['origin', 'referer']) {
-    if (!has(name)) full.push({ header: name, operation: 'remove' });
-  }
-  const minimal = full.filter((h) => ['origin', 'referer'].includes(h.header.toLowerCase()));
-  const install = (requestHeaders) =>
-    chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [me.id],
-      addRules: [
-        {
-          id: me.id,
-          priority: 1,
-          action: { type: 'modifyHeaders', requestHeaders },
-          condition: { tabIds: [me.id], resourceTypes: ['xmlhttprequest'] },
-        },
-      ],
-    });
-  try {
-    await install(full);
-  } catch (err) {
-    console.warn('Full header replay rejected, falling back to Referer/Origin', err);
-    await install(minimal);
-  }
-  return () => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [me.id] });
+  return installReplayRule(me.id, entry, {
+    tabIds: [me.id],
+    resourceTypes: ['xmlhttprequest'],
+  });
 }
 
 async function fetchRetry(url, init = {}, tries = 3) {
@@ -124,7 +105,9 @@ async function downloadFile(entry, name) {
   log(`Saved ${name}.${ext} (${fmtSize(sink.total)})`);
 }
 
-async function downloadMediaPlaylist(url, name, label) {
+// Downloads every segment of a media playlist into one Blob. The caller
+// saves it, or merges it with another track first.
+async function downloadMediaPlaylist(url, label) {
   const res = await fetchRetry(url);
   const playlist = parsePlaylist(await res.text(), res.url);
   if (playlist.type !== 'media') throw new Error('Expected a media playlist at ' + url);
@@ -176,16 +159,22 @@ async function downloadMediaPlaylist(url, name, label) {
     status.textContent = `${label}: segment ${done} of ${items.length} (${fmtSize(sink.total)})`;
   }
 
-  const ext = playlist.fmp4 ? 'mp4' : 'ts';
-  await save(sink.blob(playlist.fmp4 ? 'video/mp4' : 'video/mp2t'), `${name}.${ext}`);
-  log(`Saved ${name}.${ext} (${fmtSize(sink.total)})`);
+  return {
+    blob: sink.blob(playlist.fmp4 ? 'video/mp4' : 'video/mp2t'),
+    ext: playlist.fmp4 ? 'mp4' : 'ts',
+  };
+}
+
+async function saveTrack(track, name) {
+  await save(track.blob, `${name}.${track.ext}`);
+  log(`Saved ${name}.${track.ext} (${fmtSize(track.blob.size)})`);
 }
 
 async function downloadHls(entry, name) {
   const res = await fetchRetry(entry.url);
   const playlist = parsePlaylist(await res.text(), res.url);
   if (playlist.type === 'media') {
-    await downloadMediaPlaylist(entry.url, name, 'Video');
+    await saveTrack(await downloadMediaPlaylist(entry.url, 'Video'), name);
     return;
   }
   const variant = playlist.variants[0];
@@ -194,15 +183,48 @@ async function downloadHls(entry, name) {
     `Picked the best of ${playlist.variants.length} qualities: ` +
       `${variant.resolution || 'unknown size'}, ${Math.round(variant.bandwidth / 1000)} kbps`,
   );
-  await downloadMediaPlaylist(variant.url, name, 'Video');
+  const video = await downloadMediaPlaylist(variant.url, 'Video');
 
   const group = playlist.audios.filter((a) => a.group === variant.audio);
   const audio = group.find((a) => a.isDefault) ?? group[0];
-  if (audio) {
-    log('This stream keeps audio in a separate track, saving it as a second file.');
-    await downloadMediaPlaylist(audio.url, `${name}.audio`, 'Audio');
-    log(`To merge: ffmpeg -i "${name}.<ext>" -i "${name}.audio.<ext>" -c copy out.mp4`);
+  if (!audio) {
+    await saveTrack(video, name);
+    return;
   }
+  log('This stream keeps audio in a separate track.');
+  let sound;
+  try {
+    sound = await downloadMediaPlaylist(audio.url, 'Audio');
+  } catch (err) {
+    console.error(err);
+    log(`The audio track failed (${err.message}), saving the video without sound.`, 'error');
+    await saveTrack(video, name);
+    return { noAudio: true };
+  }
+
+  if (video.ext === 'mp4' && sound.ext === 'mp4') {
+    const status = log('Merging video and audio...');
+    let merged = null;
+    try {
+      merged = await mergeFmp4(video.blob, sound.blob, (share) => {
+        status.textContent = `Merging video and audio: ${Math.round(share * 100)}%`;
+      });
+      status.textContent = 'Merged video and audio into one file.';
+    } catch (err) {
+      console.error(err);
+      status.textContent = `Could not merge the tracks (${err.message}), saving them as two files.`;
+    }
+    if (merged) {
+      await saveTrack({ blob: merged, ext: 'mp4' }, name);
+      return;
+    }
+  }
+  await saveTrack(video, name);
+  await saveTrack(sound, `${name}.audio`);
+  log(
+    `To merge: ffmpeg -i "${name}.${video.ext}" -i "${name}.audio.${sound.ext}" ` +
+      '-map 0:v -map 1:a -c copy out.mp4',
+  );
 }
 
 async function main() {
@@ -222,10 +244,12 @@ async function main() {
 
   const removeRule = await installHeaderRule(entry);
   try {
+    let result;
     if (entry.kind === 'file') await downloadFile(entry, name);
-    else if (entry.kind === 'hls') await downloadHls(entry, name);
+    else if (entry.kind === 'hls') result = await downloadHls(entry, name);
     else throw new Error('DASH (.mpd) streams are detected but not downloadable yet.');
-    document.title = 'Done: ' + name;
+    // Seen from another tab, the title is all there is to go on.
+    document.title = (result?.noAudio ? 'Done (no audio): ' : 'Done: ') + name;
     setState('done');
     log('Done. You can close this tab.');
   } catch (err) {

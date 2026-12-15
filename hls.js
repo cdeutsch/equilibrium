@@ -30,6 +30,9 @@ export function parsePlaylist(text, base) {
   if (lines.some((l) => l.startsWith('#EXT-X-STREAM-INF'))) {
     const variants = [];
     const audios = [];
+    // Every other playlist the master points at (subtitles, I-frame
+    // playlists, other renditions), so the popup can hide them.
+    const related = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (line.startsWith('#EXT-X-STREAM-INF')) {
@@ -42,8 +45,12 @@ export function parsePlaylist(text, base) {
           resolution: a.RESOLUTION ?? '',
           audio: a.AUDIO ?? '',
         });
+      } else if (line.startsWith('#EXT-X-I-FRAME-STREAM-INF')) {
+        const a = parseAttrs(after(line));
+        if (a.URI) related.push(abs(a.URI));
       } else if (line.startsWith('#EXT-X-MEDIA')) {
         const a = parseAttrs(after(line));
+        if (a.URI && a.TYPE !== 'AUDIO') related.push(abs(a.URI));
         if (a.TYPE === 'AUDIO' && a.URI) {
           audios.push({
             group: a['GROUP-ID'] ?? '',
@@ -55,7 +62,7 @@ export function parsePlaylist(text, base) {
       }
     }
     variants.sort((x, y) => y.bandwidth - x.bandwidth);
-    return { type: 'master', variants, audios };
+    return { type: 'master', variants, audios, related };
   }
 
   const items = [];

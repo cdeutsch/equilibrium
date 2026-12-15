@@ -21,6 +21,13 @@ function el(tag, className, text) {
   return node;
 }
 
+// What a master playlist offers, e.g. "1920x1080, 5 qualities".
+function describeMaster(master) {
+  if (!master) return '';
+  const n = master.qualities;
+  return [master.resolution, `${n} ${n === 1 ? 'quality' : 'qualities'}`].filter(Boolean).join(', ');
+}
+
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
 async function render() {
@@ -36,7 +43,8 @@ async function render() {
     const info = el('div', 'info');
     const name = el('div', 'name', decodeURIComponent(url.pathname.split('/').pop() || url.hostname));
     name.title = entry.url;
-    info.append(name, el('div', 'meta', [url.hostname, fmtSize(entry.size)].filter(Boolean).join(' · ')));
+    const meta = [url.hostname, describeMaster(entry.master), fmtSize(entry.size)];
+    info.append(name, el('div', 'meta', meta.filter(Boolean).join(' · ')));
     li.append(info);
 
     const button = el('button', '', 'Download');
