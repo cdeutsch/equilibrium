@@ -69,13 +69,6 @@ function adopt(list) {
   }
 }
 
-function describe(master) {
-  const best = master.variants[0];
-  const parts = [best?.resolution, `${master.variants.length} qualities`];
-  if (master.audios.length) parts.push('separate audio');
-  return parts.filter(Boolean).join(', ');
-}
-
 // Reads each HLS playlist once to learn whether it is a master and what it
 // points at. Requests go one at a time because they share one header rule,
 // so each has a timeout: a host that never answers must not stall the rest.
@@ -117,7 +110,10 @@ function peek(tabId, entry) {
           ...playlist.audios.map((a) => a.url),
           ...playlist.related,
         ].map(playlistKey);
-        stored.summary = describe(playlist);
+        stored.master = {
+          resolution: playlist.variants[0]?.resolution ?? '',
+          qualities: playlist.variants.length,
+        };
         adopt(list);
         persist(tabId);
       } finally {
