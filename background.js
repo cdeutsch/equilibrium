@@ -10,6 +10,7 @@ const MAX_PER_TAB = 60;
 // for reading master playlists sits far above any tab id.
 const PEEK_RULE_ID = 2_000_000_000;
 const PEEK_TIMEOUT_MS = 10_000;
+const PEEK_TRIES = 3;
 const MIN_FILE_BYTES = 512 * 1024;
 
 // Headers that are either set by the browser for us, or that would break a
@@ -81,12 +82,15 @@ function peek(tabId, entry) {
   // Low-Latency HLS reloads carry these, and are never masters.
   const params = new URL(entry.url).searchParams;
   if (params.has('_HLS_msn') || params.has('_HLS_part')) return;
-  // Read once per path while an entry for it is listed. The mark lives on
+  // Read once per path while an entry for it is listed, retrying a failed
+  // read a few times at most (a live playlist with a new URL on every
+  // reload would otherwise fail again every few seconds). The mark lives on
   // the entry, so it goes when the entry is cleared or evicted and a
   // playlist requested again after that is read again.
   const key = playlistKey(entry.url);
-  const list = tabs.get(tabId) ?? [];
-  if (list.some((e) => e !== entry && e.peeked && playlistKey(e.url) === key)) return;
+  const same = (tabs.get(tabId) ?? []).filter((e) => e !== entry && playlistKey(e.url) === key);
+  if (same.some((e) => e.peeked === true)) return;
+  if (same.filter((e) => e.peeked === 'failed').length >= PEEK_TRIES) return;
   entry.peeked = true;
 
   peeking = peeking
@@ -127,7 +131,7 @@ function peek(tabId, entry) {
     })
     .catch((err) => {
       // Not read after all, so a later request for it may try again.
-      delete entry.peeked;
+      entry.peeked = 'failed';
       console.warn('Could not read playlist', entry.url, err);
     });
 }
