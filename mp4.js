@@ -83,6 +83,11 @@ const flags = (buf, b) => (buf[b.body + 1] << 16) | (buf[b.body + 2] << 8) | buf
 // mvhd and mdhd share a layout up to the timescale.
 const timescaleOf = (buf, b) => view(buf).getUint32(b.body + 4 + (version(buf, b) ? 16 : 8));
 const tkhdIdOffset = (buf, tkhd) => tkhd.body + 4 + (version(buf, tkhd) ? 16 : 8);
+// tkhd duration follows the track id and 4 reserved bytes.
+const tkhdDurationOffset = (buf, tkhd) => tkhd.body + 4 + (version(buf, tkhd) ? 24 : 16);
+// mvhd next_track_ID is its last field, after timescale, duration, rate,
+// volume, reserved bytes, the 3x3 matrix and 24 pre_defined bytes.
+const nextTrackIdOffset = (buf, mvhd) => mvhd.body + 4 + (version(buf, mvhd) ? 104 : 92);
 
 function rescale(value, factor) {
   return Math.round(Number(value) * factor);
@@ -95,12 +100,12 @@ function rescaleTrack(buf, trak, factor) {
   const v = view(buf);
   const tkhd = child(buf, trak, 'tkhd');
   if (version(buf, tkhd)) {
-    const at = tkhd.body + 4 + 24;
+    const at = tkhdDurationOffset(buf, tkhd);
     if (v.getBigUint64(at) !== 0xffffffffffffffffn) {
       v.setBigUint64(at, BigInt(rescale(v.getBigUint64(at), factor)));
     }
   } else {
-    const at = tkhd.body + 4 + 16;
+    const at = tkhdDurationOffset(buf, tkhd);
     if (v.getUint32(at) !== 0xffffffff) v.setUint32(at, rescale(v.getUint32(at), factor));
   }
   const edts = boxesIn(buf, trak.body, trak.end).find((b) => b.type === 'edts');
@@ -259,7 +264,7 @@ export async function mergeFmp4(videoBlob, audioBlob, onProgress = () => {}) {
     av.setUint32(t.trex.body + 4, t.newId);
     rescaleTrack(audio.buf, t.trak, video.timescale / audio.timescale);
   }
-  vv.setUint32(video.mvhd.body + 4 + (version(video.buf, video.mvhd) ? 104 : 92), nextId);
+  vv.setUint32(nextTrackIdOffset(video.buf, video.mvhd), nextId);
 
   const ends = new Map();
   const videoTracks = new Map(video.tracks.map((t) => [t.id, t]));
