@@ -50,13 +50,16 @@ function playlistKey(url) {
 
 // Marks every entry that a master playlist in the list points at, so the
 // popup shows the master (which downloads video and audio together) and
-// hides the per-quality, audio and subtitle playlists under it.
+// hides the per-quality, audio and subtitle playlists under it. Recomputed
+// from scratch each time, so when a master is evicted from the list its
+// playlists are shown again rather than hidden under a master that is gone.
 function adopt(list) {
   const owners = new Map();
   for (const e of list) for (const key of e.children ?? []) owners.set(key, e.id);
   for (const e of list) {
     const owner = owners.get(playlistKey(e.url));
     if (owner && owner !== e.id) e.parent = owner;
+    else delete e.parent;
   }
 }
 
