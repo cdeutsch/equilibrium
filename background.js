@@ -26,7 +26,6 @@ chrome.action.setBadgeTextColor({ color: '#ffffff' });
 
 const pending = new Map(); // requestId -> request headers
 const tabs = new Map(); // tabId -> entries[]
-const peeked = new Map(); // tabId -> Set of playlist keys already read
 
 // A worker stopped in the middle of a playlist read leaves its header rule
 // behind, which would keep replaying one page's headers on later requests.
@@ -82,11 +81,13 @@ function peek(tabId, entry) {
   // Low-Latency HLS reloads carry these, and are never masters.
   const params = new URL(entry.url).searchParams;
   if (params.has('_HLS_msn') || params.has('_HLS_part')) return;
+  // Read once per path while an entry for it is listed. The mark lives on
+  // the entry, so it goes when the entry is cleared or evicted and a
+  // playlist requested again after that is read again.
   const key = playlistKey(entry.url);
-  const seen = peeked.get(tabId) ?? new Set();
-  if (seen.has(key)) return;
-  seen.add(key);
-  peeked.set(tabId, seen);
+  const list = tabs.get(tabId) ?? [];
+  if (list.some((e) => e !== entry && e.peeked && playlistKey(e.url) === key)) return;
+  entry.peeked = true;
 
   peeking = peeking
     .then(async () => {
@@ -164,7 +165,6 @@ chrome.webRequest.onSendHeaders.addListener(
     if (details.tabId < 0) return;
     if (details.initiator?.startsWith('chrome-extension://')) return;
     if (details.type === 'main_frame') {
-      peeked.delete(details.tabId);
       ready.then(() => {
         tabs.delete(details.tabId);
         persist(details.tabId);
@@ -221,7 +221,6 @@ chrome.webRequest.onCompleted.addListener(forget, filter);
 chrome.webRequest.onErrorOccurred.addListener(forget, filter);
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  peeked.delete(tabId);
   ready.then(() => {
     tabs.delete(tabId);
     chrome.storage.session.remove('tab:' + tabId);
