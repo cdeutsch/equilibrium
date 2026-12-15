@@ -39,23 +39,32 @@ function box(type, ...parts) {
   return out;
 }
 
+// Reads the box header at buf[at], for a box that may take up to `room`
+// bytes. Size 1 means a
+// 64-bit size follows; size 0 means the box runs to the end.
+function boxHeader(buf, at, room) {
+  const v = view(buf);
+  if (buf.length - at < 8) throw new Error('Truncated box header');
+  let size = v.getUint32(at);
+  let header = 8;
+  const type = String.fromCharCode(...buf.subarray(at + 4, at + 8));
+  if (size === 1) {
+    if (buf.length - at < 16) throw new Error('Truncated box header');
+    size = Number(v.getBigUint64(at + 8));
+    header = 16;
+  } else if (size === 0) {
+    size = room;
+  }
+  if (size < header || size > room) throw new Error(`Malformed ${type} box`);
+  return { type, size, header };
+}
+
 // Child boxes of buf[start, end). Each has its type, its extent and where
 // its payload begins (after the 8 or 16 byte header).
 function boxesIn(buf, start = 0, end = buf.length) {
-  const v = view(buf);
   const out = [];
-  let off = start;
-  while (off + 8 <= end) {
-    let size = v.getUint32(off);
-    let header = 8;
-    const type = String.fromCharCode(...buf.subarray(off + 4, off + 8));
-    if (size === 1) {
-      size = Number(v.getBigUint64(off + 8));
-      header = 16;
-    } else if (size === 0) {
-      size = end - off;
-    }
-    if (size < header || off + size > end) throw new Error(`Malformed ${type} box`);
+  for (let off = start; off + 8 <= end; ) {
+    const { type, size, header } = boxHeader(buf, off, end - off);
     out.push({ type, start: off, end: off + size, body: off + header });
     off += size;
   }
@@ -144,16 +153,7 @@ async function topLevel(blob) {
   let off = 0;
   while (off < blob.size) {
     const head = new Uint8Array(await blob.slice(off, off + 16).arrayBuffer());
-    if (head.length < 8) throw new Error('Truncated box header');
-    let size = view(head).getUint32(0);
-    const type = String.fromCharCode(...head.subarray(4, 8));
-    if (size === 1) {
-      if (head.length < 16) throw new Error('Truncated box header');
-      size = Number(view(head).getBigUint64(8));
-    } else if (size === 0) {
-      size = blob.size - off;
-    }
-    if (size < 8 || off + size > blob.size) throw new Error(`Malformed ${type} box`);
+    const { type, size } = boxHeader(head, 0, blob.size - off);
     boxes.push({ type, start: off, end: off + size });
     off += size;
   }
