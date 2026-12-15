@@ -2,7 +2,13 @@
 // video (progressive files, HLS playlists, DASH manifests) and keeps the
 // request headers the page sent, so the downloader can replay them.
 
+import { parsePlaylist } from './hls.js';
+import { installReplayRule } from './replay.js';
+
 const MAX_PER_TAB = 60;
+// Downloader tabs use their own tab id as their header rule id; the rule
+// for reading master playlists sits far above any tab id.
+const PEEK_RULE_ID = 2_000_000_000;
 const MIN_FILE_BYTES = 512 * 1024;
 
 // Headers that are either set by the browser for us, or that would break a
@@ -31,9 +37,69 @@ function persist(tabId) {
   const key = 'tab:' + tabId;
   if (list?.length) chrome.storage.session.set({ [key]: list });
   else chrome.storage.session.remove(key);
-  chrome.action
-    .setBadgeText({ tabId, text: list?.length ? String(list.length) : '' })
-    .catch(() => {});
+  const shown = list?.filter((e) => !e.parent).length;
+  chrome.action.setBadgeText({ tabId, text: shown ? String(shown) : '' }).catch(() => {});
+}
+
+// Query strings differ between the master's links and the player's actual
+// requests on some CDNs, so playlists are matched on origin and path.
+function playlistKey(url) {
+  const u = new URL(url);
+  return u.origin + u.pathname;
+}
+
+// Marks every entry that a master playlist in the list points at, so the
+// popup shows the master (which downloads video and audio together) and
+// hides the per-quality, audio and subtitle playlists under it.
+function adopt(list) {
+  const owners = new Map();
+  for (const e of list) for (const key of e.children ?? []) owners.set(key, e.id);
+  for (const e of list) {
+    const owner = owners.get(playlistKey(e.url));
+    if (owner && owner !== e.id) e.parent = owner;
+  }
+}
+
+function describe(master) {
+  const best = master.variants[0];
+  const parts = [best?.resolution, `${master.variants.length} qualities`];
+  if (master.audios.length) parts.push('separate audio');
+  return parts.filter(Boolean).join(', ');
+}
+
+// Reads each HLS playlist once to learn whether it is a master and what it
+// points at. Requests go one at a time because they share one header rule.
+let peeking = Promise.resolve();
+
+function peek(tabId, entry) {
+  peeking = peeking
+    .then(async () => {
+      const remove = await installReplayRule(PEEK_RULE_ID, entry, {
+        tabIds: [chrome.tabs.TAB_ID_NONE],
+        requestDomains: [new URL(entry.url).hostname],
+        resourceTypes: ['xmlhttprequest'],
+      });
+      try {
+        const res = await fetch(entry.url, { credentials: 'include', cache: 'no-store' });
+        if (!res.ok) return;
+        const playlist = parsePlaylist(await res.text(), res.url);
+        if (playlist.type !== 'master') return;
+        const list = tabs.get(tabId);
+        const stored = list?.find((e) => e.id === entry.id);
+        if (!stored) return;
+        stored.children = [
+          ...playlist.variants.map((v) => v.url),
+          ...playlist.audios.map((a) => a.url),
+          ...playlist.related,
+        ].map(playlistKey);
+        stored.summary = describe(playlist);
+        adopt(list);
+        persist(tabId);
+      } finally {
+        await remove();
+      }
+    })
+    .catch((err) => console.warn('Could not read playlist', entry.url, err));
 }
 
 function classify(url, type, contentType) {
@@ -115,7 +181,9 @@ chrome.webRequest.onHeadersReceived.addListener(
       list.push(entry);
       if (list.length > MAX_PER_TAB) list.shift();
       tabs.set(details.tabId, list);
+      adopt(list);
       persist(details.tabId);
+      if (entry.kind === 'hls' && !entry.parent) peek(details.tabId, entry);
     });
   },
   filter,

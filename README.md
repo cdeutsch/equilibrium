@@ -37,9 +37,10 @@ When the transfer finishes the page says so, and if the site refuses a request i
 
 ## How it works
 
-- `background.js` watches `webRequest` traffic per tab, keeps requests that look like video (progressive files, HLS playlists, DASH manifests) and stores the request headers that went with them.
+- `background.js` watches `webRequest` traffic per tab, keeps requests that look like video (progressive files, HLS playlists, DASH manifests) and stores the request headers that went with them. It reads each HLS playlist once, and when one is a master playlist it hides the quality, audio and subtitle playlists that master points at, so the popup lists one entry per video.
 - `downloader.js` installs a `declarativeNetRequest` session rule scoped to its own tab that rewrites its outgoing requests to carry those headers, then fetches the file or the HLS segments with the browser's cookies.
 - `hls.js` parses playlists. The best quality variant is picked automatically.
+- `mp4.js` merges a separate fragmented MP4 audio track into the video file without re-encoding: it combines the two init segments, renumbers the audio track and interleaves the fragments by time.
 - `ui.js` draws the download page: the log, the progress meter and the falling-glyph background.
 
 ## Limits
@@ -47,7 +48,7 @@ When the transfer finishes the page says so, and if the site refuses a request i
 - DRM (Widevine, FairPlay, PlayReady, `SAMPLE-AES`) is not supported and will not be. Plain AES-128 HLS, where the key is served openly to any player, is handled.
 - DASH (`.mpd`) streams are listed but cannot be downloaded yet.
 - HLS in MPEG-TS form is saved as `.ts` without remuxing. VLC plays it; `ffmpeg -i in.ts -c copy out.mp4` converts it.
-- HLS with a separate audio track is saved as two files, with the ffmpeg merge command shown.
+- HLS with a separate audio track is merged into one `.mp4` when both tracks are fragmented MP4. When they are MPEG-TS, or the merge fails, they are saved as two files and the ffmpeg merge command is shown.
 - Sites that sign URLs with short-lived tokens need the download started soon after the video starts playing.
 - Sites that feed the player from script-fetched byte ranges of a single file (YouTube, for example) are not detected.
 
