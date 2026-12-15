@@ -9,6 +9,7 @@ const MAX_PER_TAB = 60;
 // Downloader tabs use their own tab id as their header rule id; the rule
 // for reading master playlists sits far above any tab id.
 const PEEK_RULE_ID = 2_000_000_000;
+const PEEK_TIMEOUT_MS = 10_000;
 const MIN_FILE_BYTES = 512 * 1024;
 
 // Headers that are either set by the browser for us, or that would break a
@@ -25,6 +26,11 @@ chrome.action.setBadgeTextColor({ color: '#ffffff' });
 
 const pending = new Map(); // requestId -> request headers
 const tabs = new Map(); // tabId -> entries[]
+const peeked = new Map(); // tabId -> Set of playlist keys already read
+
+// A worker stopped in the middle of a playlist read leaves its header rule
+// behind, which would keep replaying one page's headers on later requests.
+chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [PEEK_RULE_ID] }).catch(() => {});
 
 const ready = chrome.storage.session.get(null).then((all) => {
   for (const [key, value] of Object.entries(all)) {
@@ -71,19 +77,35 @@ function describe(master) {
 }
 
 // Reads each HLS playlist once to learn whether it is a master and what it
-// points at. Requests go one at a time because they share one header rule.
+// points at. Requests go one at a time because they share one header rule,
+// so each has a timeout: a host that never answers must not stall the rest.
 let peeking = Promise.resolve();
 
 function peek(tabId, entry) {
+  // Low-Latency HLS reloads carry these, and are never masters.
+  const params = new URL(entry.url).searchParams;
+  if (params.has('_HLS_msn') || params.has('_HLS_part')) return;
+  const key = playlistKey(entry.url);
+  const seen = peeked.get(tabId) ?? new Set();
+  if (seen.has(key)) return;
+  seen.add(key);
+  peeked.set(tabId, seen);
+
   peeking = peeking
     .then(async () => {
+      // Adopted by a master read while this one waited in the queue.
+      if (tabs.get(tabId)?.find((e) => e.id === entry.id)?.parent) return;
       const remove = await installReplayRule(PEEK_RULE_ID, entry, {
         tabIds: [chrome.tabs.TAB_ID_NONE],
         requestDomains: [new URL(entry.url).hostname],
         resourceTypes: ['xmlhttprequest'],
       });
       try {
-        const res = await fetch(entry.url, { credentials: 'include', cache: 'no-store' });
+        const res = await fetch(entry.url, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(PEEK_TIMEOUT_MS),
+        });
         if (!res.ok) return;
         const playlist = parsePlaylist(await res.text(), res.url);
         if (playlist.type !== 'master') return;
@@ -142,6 +164,7 @@ chrome.webRequest.onSendHeaders.addListener(
     if (details.tabId < 0) return;
     if (details.initiator?.startsWith('chrome-extension://')) return;
     if (details.type === 'main_frame') {
+      peeked.delete(details.tabId);
       ready.then(() => {
         tabs.delete(details.tabId);
         persist(details.tabId);
@@ -198,6 +221,7 @@ chrome.webRequest.onCompleted.addListener(forget, filter);
 chrome.webRequest.onErrorOccurred.addListener(forget, filter);
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  peeked.delete(tabId);
   ready.then(() => {
     tabs.delete(tabId);
     chrome.storage.session.remove('tab:' + tabId);
