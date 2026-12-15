@@ -260,11 +260,22 @@ export async function mergeFmp4(videoBlob, audioBlob) {
   for (const f of videoFile.fragments) relabel(f, videoTracks, ends);
   for (const f of audioFile.fragments) relabel(f, audioTracks, ends);
 
-  // Interleave by start time; the sort is stable, so each track keeps its
-  // own order and video comes first on a tie.
-  const fragments = [...videoFile.fragments, ...audioFile.fragments].sort(
-    (a, b) => a.start - b.start,
-  );
+  // Interleave by start time, keeping each track in its own order and video
+  // first on a tie. A track whose timestamps go backwards (a discontinuity,
+  // such as a spliced ad) has no single timeline to interleave on, so it is
+  // refused and the caller saves two files instead.
+  for (const list of [videoFile.fragments, audioFile.fragments]) {
+    if (list.some((f, i) => i && f.start < list[i - 1].start)) {
+      throw new Error('Timestamps restart partway through (a discontinuity)');
+    }
+  }
+  const fragments = [];
+  const vf = videoFile.fragments;
+  const af = audioFile.fragments;
+  for (let i = 0, j = 0; i < vf.length || j < af.length; ) {
+    if (j >= af.length || (i < vf.length && vf[i].start <= af[j].start)) fragments.push(vf[i++]);
+    else fragments.push(af[j++]);
+  }
   fragments.forEach((f, i) => view(f.moof).setUint32(f.mfhd.body + 4, i + 1));
 
   // mehd tells a player the whole duration up front, without scanning.
