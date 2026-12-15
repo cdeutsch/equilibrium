@@ -206,7 +206,9 @@ async function downloadHls(entry, name) {
     const status = log('Merging video and audio...');
     let merged = null;
     try {
-      merged = await mergeFmp4(video.blob, sound.blob);
+      merged = await mergeFmp4(video.blob, sound.blob, (share) => {
+        status.textContent = `Merging video and audio: ${Math.round(share * 100)}%`;
+      });
       status.textContent = 'Merged video and audio into one file.';
     } catch (err) {
       console.error(err);

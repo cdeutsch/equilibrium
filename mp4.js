@@ -147,11 +147,13 @@ function readInit(buf) {
   return { buf, kids, mvhd, mvex, tracks, timescale: timescaleOf(buf, mvhd) };
 }
 
-// Lists the top-level boxes of a Blob, reading only their headers.
-async function topLevel(blob) {
+// Lists the top-level boxes of a Blob, reading only their headers. Every
+// few hundred boxes it reports how many bytes it has walked past.
+async function topLevel(blob, onBytes) {
   const boxes = [];
   let off = 0;
   while (off < blob.size) {
+    if (boxes.length % 200 === 0) onBytes(off);
     const head = new Uint8Array(await blob.slice(off, off + 16).arrayBuffer());
     const { type, size } = boxHeader(head, 0, blob.size - off);
     boxes.push({ type, start: off, end: off + size });
@@ -165,8 +167,8 @@ const read = async (blob, b) => new Uint8Array(await blob.slice(b.start, b.end).
 // Splits a downloaded track into its file-type box, its init segment and
 // its moof+mdat fragment pairs. styp, sidx, free and other top-level boxes
 // are dropped: their offsets would be wrong in the merged file anyway.
-async function scan(blob) {
-  const top = await topLevel(blob);
+async function scan(blob, onBytes) {
+  const top = await topLevel(blob, onBytes);
   let ftyp = null;
   let init = null;
   const fragments = [];
@@ -236,8 +238,13 @@ function relabel(fragment, tracks, ends) {
   if (fragment.start === Infinity) throw new Error('A fragment holds no track data');
 }
 
-export async function mergeFmp4(videoBlob, audioBlob) {
-  const [videoFile, audioFile] = await Promise.all([scan(videoBlob), scan(audioBlob)]);
+// `onProgress` is called with the share of the input read so far, 0 to 1,
+// since reading a long stream's box headers from a disk-backed Blob takes a
+// while.
+export async function mergeFmp4(videoBlob, audioBlob, onProgress = () => {}) {
+  const total = videoBlob.size + audioBlob.size;
+  const videoFile = await scan(videoBlob, (n) => onProgress(n / total));
+  const audioFile = await scan(audioBlob, (n) => onProgress((videoBlob.size + n) / total));
   const video = readInit(videoFile.init);
   const audio = readInit(audioFile.init);
   const vv = view(video.buf);
