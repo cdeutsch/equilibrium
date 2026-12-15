@@ -104,7 +104,7 @@ function peek(tabId, entry) {
           cache: 'no-store',
           signal: AbortSignal.timeout(PEEK_TIMEOUT_MS),
         });
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const playlist = parsePlaylist(await res.text(), res.url);
         if (playlist.type !== 'master') return;
         const list = tabs.get(tabId);
@@ -125,7 +125,11 @@ function peek(tabId, entry) {
         await remove();
       }
     })
-    .catch((err) => console.warn('Could not read playlist', entry.url, err));
+    .catch((err) => {
+      // Not read after all, so a later request for it may try again.
+      delete entry.peeked;
+      console.warn('Could not read playlist', entry.url, err);
+    });
 }
 
 function classify(url, type, contentType) {
