@@ -192,7 +192,15 @@ async function downloadHls(entry, name) {
     return;
   }
   log('This stream keeps audio in a separate track.');
-  const sound = await downloadMediaPlaylist(audio.url, 'Audio');
+  let sound;
+  try {
+    sound = await downloadMediaPlaylist(audio.url, 'Audio');
+  } catch (err) {
+    console.error(err);
+    log(`The audio track failed (${err.message}), saving the video without sound.`, 'error');
+    await saveTrack(video, name);
+    return;
+  }
 
   if (video.ext === 'mp4' && sound.ext === 'mp4') {
     const status = log('Merging video and audio...');
