@@ -43,6 +43,14 @@ When the transfer finishes the page says so, and if the site refuses a request i
 - `mp4.js` merges a separate fragmented MP4 audio track into the video file without re-encoding: it combines the two init segments, renumbers the audio track and interleaves the fragments by time.
 - `ui.js` draws the download page: the log, the progress meter and the falling-glyph background.
 
+## Tests
+
+The MP4 merge and the playlist parser have tests. The merge tests need `ffmpeg` and `ffprobe` on your PATH to make their fixtures, and are skipped without them.
+
+```bash
+node --test test/*.test.mjs
+```
+
 ## Limits
 
 - DRM (Widevine, FairPlay, PlayReady, `SAMPLE-AES`) is not supported and will not be. Plain AES-128 HLS, where the key is served openly to any player, is handled.
