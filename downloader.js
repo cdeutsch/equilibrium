@@ -204,14 +204,17 @@ async function downloadHls(entry, name) {
 
   if (video.ext === 'mp4' && sound.ext === 'mp4') {
     const status = log('Merging video and audio...');
+    let merged = null;
     try {
-      const merged = await mergeFmp4(video.blob, sound.blob);
+      merged = await mergeFmp4(video.blob, sound.blob);
       status.textContent = 'Merged video and audio into one file.';
-      await saveTrack({ blob: merged, ext: 'mp4' }, name);
-      return;
     } catch (err) {
       console.error(err);
       status.textContent = `Could not merge the tracks (${err.message}), saving them as two files.`;
+    }
+    if (merged) {
+      await saveTrack({ blob: merged, ext: 'mp4' }, name);
+      return;
     }
   }
   await saveTrack(video, name);
